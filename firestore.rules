@@ -53,6 +53,11 @@ service cloud.firestore {
         request.resource.data.keys().hasOnly(['waktu']) && request.resource.data.waktu == request.time;
       allow delete: if false;
     }
+    match /users/{uid}/notif_dihapus/{id} {
+      allow read, delete: if signedIn() && request.auth.uid == uid;
+      allow create, update: if signedIn() && request.auth.uid == uid &&
+        request.resource.data.keys().hasOnly(['dihapusPada']) && request.resource.data.dihapusPada == request.time;
+    }
     match /users/{uid}/pesan_masuk/{id} {
       allow read: if signedIn() && request.auth.uid == uid;
       allow write: if false;
@@ -84,10 +89,12 @@ service cloud.firestore {
       function peserta() { return signedIn() && (admin() || laporan().pelaporId == request.auth.uid ||
         (teknisi() && laporan().teknisiId == request.auth.uid)); }
       allow read: if peserta();
-      allow create: if peserta() && request.resource.data.keys().hasOnly(['uid', 'nama', 'teks', 'createdAt']) &&
+      allow create: if peserta() && request.resource.data.keys().hasOnly(['uid', 'nama', 'role', 'teks', 'createdAt']) &&
         request.resource.data.uid == request.auth.uid && request.resource.data.nama is string &&
         request.resource.data.nama.size() <= 150 && request.resource.data.teks is string &&
-        request.resource.data.teks.size() > 0 && request.resource.data.teks.size() <= 2000 && request.resource.data.createdAt == request.time;
+        request.resource.data.teks.size() > 0 && request.resource.data.teks.size() <= 2000 &&
+        (request.resource.data.role == null || request.resource.data.role is string) &&
+        request.resource.data.createdAt == request.time;
       allow update, delete: if false;
     }
 
@@ -138,8 +145,9 @@ service cloud.firestore {
       function strukturValid(d) {
         return d.keys().hasOnly(['judul', 'deskripsi', 'lokasi', 'kodeAset', 'latitude', 'longitude', 'kategori', 'prioritas', 'pelapor',
           'pelaporId', 'tanggalLapor', 'status', 'catatanAdmin', 'teknisiId', 'teknisiNama',
-          'fotoPaths', 'fotoSesudahPaths', 'revisi', 'riwayat', 'createdAt', 'updatedAt', 'updatedBy', 'dikonfirmasi']) &&
-          d.get('dikonfirmasi', false) is bool && d.judul is string && d.judul.size() > 0 && d.judul.size() <= 150 &&
+          'fotoPaths', 'fotoSesudahPaths', 'revisi', 'pendukungIds', 'riwayat', 'createdAt', 'updatedAt', 'updatedBy', 'dikonfirmasi']) &&
+          d.get('dikonfirmasi', false) is bool && d.get('pendukungIds', []) is list &&
+          d.judul is string && d.judul.size() > 0 && d.judul.size() <= 150 &&
           d.deskripsi is string && d.deskripsi.size() > 0 && d.deskripsi.size() <= 5000 &&
           d.lokasi is string && d.lokasi.size() > 0 && d.lokasi.size() <= 200 &&
           (d.get('kodeAset', null) == null || (d.kodeAset is string && d.kodeAset.size() <= 100)) &&
@@ -198,7 +206,7 @@ service cloud.firestore {
       allow list: if bolehBaca();
       allow create: if pelapor() && strukturValid(request.resource.data) && entriValid(request.resource.data) &&
         request.resource.data.pelaporId == request.auth.uid && request.resource.data.status == 'menunggu' &&
-        request.resource.data.get('dikonfirmasi', false) == false && request.resource.data.revisi == 0 && request.resource.data.teknisiId == null &&
+        request.resource.data.get('dikonfirmasi', false) == false && request.resource.data.get('pendukungIds', []).size() == 0 && request.resource.data.revisi == 0 && request.resource.data.teknisiId == null &&
         request.resource.data.teknisiNama == null && request.resource.data.catatanAdmin == null &&
         request.resource.data.fotoSesudahPaths.size() == 0 && request.resource.data.riwayat.size() == 1 &&
         request.resource.data.createdAt == request.time;
@@ -207,6 +215,38 @@ service cloud.firestore {
         request.resource.data.riwayat == resource.data.riwayat.concat([
           request.resource.data.riwayat[request.resource.data.riwayat.size() - 1]]) &&
         (adminTransisi(request.resource.data) || teknisiTransisi(request.resource.data) || pelaporTransisi(request.resource.data));
+      allow delete: if false;
+    }
+
+    match /laporan_kampus/{id} {
+      function dukunganTransisi(d) {
+        let lama = resource.data.get('pendukungIds', []);
+        let baru = d.get('pendukungIds', []);
+        return pelapor() &&
+          resource.data.pelaporId != request.auth.uid &&
+          !(resource.data.status in ['selesai', 'ditolak']) &&
+          d.diff(resource.data).affectedKeys().hasOnly(['pendukungIds']) &&
+          baru is list && baru.size() <= 500 && (
+            (!(request.auth.uid in lama) && baru.size() == lama.size() + 1 && request.auth.uid in baru && baru.hasAll(lama)) ||
+            ((request.auth.uid in lama) && baru.size() + 1 == lama.size() && !(request.auth.uid in baru) && lama.hasAll(baru))
+          );
+      }
+      allow read: if signedIn();
+      allow create: if pelapor() &&
+        request.resource.data.keys().hasOnly([
+          'judul', 'deskripsi', 'lokasi', 'kodeAset', 'kategori', 'prioritas',
+          'pelapor', 'pelaporId', 'tanggalLapor', 'status', 'pendukungIds', 'updatedAt'
+        ]) &&
+        request.resource.data.pelaporId == request.auth.uid &&
+        request.resource.data.status == 'menunggu' &&
+        request.resource.data.get('pendukungIds', []).size() == 0 &&
+        request.resource.data.updatedAt == request.time;
+      allow update: if signedIn() && (
+        dukunganTransisi(request.resource.data) ||
+        ((admin() || teknisi() || resource.data.pelaporId == request.auth.uid) &&
+          request.resource.data.get('pendukungIds', []) == resource.data.get('pendukungIds', []) &&
+          request.resource.data.updatedAt == request.time)
+      );
       allow delete: if false;
     }
   }

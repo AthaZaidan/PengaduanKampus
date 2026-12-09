@@ -1,6 +1,6 @@
 import 'laporan.dart';
 
-enum UrutanLaporan { terbaru, terlama, prioritas }
+enum UrutanLaporan { terbaru, terlama, prioritas, dukungan }
 
 class FilterLaporan {
   final KategoriKerusakan? kategori;
@@ -45,6 +45,9 @@ class FilterLaporan {
     hasil.sort((a, b) {
       if (urutan == UrutanLaporan.prioritas) {
         final beda = b.prioritas.index.compareTo(a.prioritas.index);
+        if (beda != 0) return beda;
+      } else if (urutan == UrutanLaporan.dukungan) {
+        final beda = b.jumlahDukungan.compareTo(a.jumlahDukungan);
         if (beda != 0) return beda;
       }
       return urutan == UrutanLaporan.terlama

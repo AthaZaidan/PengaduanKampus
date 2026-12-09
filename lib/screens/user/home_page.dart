@@ -504,10 +504,99 @@ class _HomePageState extends State<HomePage> {
                 );
               }, childCount: laporanList.length > 5 ? 5 : laporanList.length),
             ),
+          if (user.peran.isPelapor) ..._bangunSeksiKampus(context),
           const SliverToBoxAdapter(child: SizedBox(height: 90)),
         ],
       ),
     );
+  }
+
+  List<Widget> _bangunSeksiKampus(BuildContext context) {
+    final kampusLain = provider.laporanKampusAktif
+        .where((l) => l.pelaporId != user.uid)
+        .toList();
+    if (kampusLain.isEmpty) return const [];
+    final tampil = kampusLain.take(5).toList();
+    return [
+      const SliverToBoxAdapter(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(16, 20, 16, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Laporan Aktif di Kampus',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.deepForest,
+                ),
+              ),
+              SizedBox(height: 2),
+              Text(
+                'Mengalami kendala yang sama? Dukung laporan berikut agar tidak dobel.',
+                style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+              ),
+            ],
+          ),
+        ),
+      ),
+      SliverList(
+        delegate: SliverChildBuilderDelegate((context, index) {
+          final l = tampil[index];
+          final sudah = l.pendukungIds.contains(user.uid);
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
+            child: _LaporanCard(
+              laporan: l,
+              aksiTambahan: Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: provider.menyimpan
+                      ? null
+                      : () => provider.toggleDukungan(l.id, uid: user.uid),
+                  style: TextButton.styleFrom(
+                    foregroundColor: sudah
+                        ? AppColors.forestGreen
+                        : AppColors.textSecondary,
+                    backgroundColor: sudah
+                        ? AppColors.softSage.withValues(alpha: 0.35)
+                        : AppColors.background,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  icon: Icon(
+                    sudah ? Icons.thumb_up : Icons.thumb_up_outlined,
+                    size: 14,
+                  ),
+                  label: Text(
+                    sudah
+                        ? 'Didukung (${l.jumlahDukungan})'
+                        : 'Sama (${l.jumlahDukungan})',
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => DetailLaporanPage(
+                    laporan: l,
+                    provider: provider,
+                    user: user,
+                  ),
+                ),
+              ),
+            ),
+          );
+        }, childCount: tampil.length),
+      ),
+    ];
   }
 }
 
@@ -637,8 +726,13 @@ class _QuickActionCard extends StatelessWidget {
 class _LaporanCard extends StatelessWidget {
   final Laporan laporan;
   final VoidCallback onTap;
+  final Widget? aksiTambahan;
 
-  const _LaporanCard({required this.laporan, required this.onTap});
+  const _LaporanCard({
+    required this.laporan,
+    required this.onTap,
+    this.aksiTambahan,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -768,6 +862,31 @@ class _LaporanCard extends StatelessWidget {
                   ),
                 ],
               ),
+              if (laporan.jumlahDukungan > 0 && aksiTambahan == null) ...[
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.people_outline,
+                      size: 13,
+                      color: AppColors.forestGreen,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      '+${laporan.jumlahDukungan} orang mengalami hal yang sama',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.forestGreen,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              if (aksiTambahan != null) ...[
+                const SizedBox(height: 6),
+                aksiTambahan!,
+              ],
             ],
           ),
         ),

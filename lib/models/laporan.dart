@@ -72,6 +72,9 @@ class Laporan {
   /// Timeline perubahan status, urut dari yang paling lama ke terbaru.
   final List<RiwayatStatus> riwayat;
 
+  /// Daftar UID pengguna lain yang ikut melaporkan/mengalami kendala yang sama.
+  final List<String> pendukungIds;
+
   Laporan({
     required this.id,
     required this.judul,
@@ -96,10 +99,12 @@ class Laporan {
     List<String>? fotoSesudahPaths,
     this.revisi = 0,
     List<RiwayatStatus>? riwayat,
+    List<String>? pendukungIds,
   }) : foto = foto ?? const [],
        fotoPaths = fotoPaths ?? <String>[],
        fotoSesudahPaths = fotoSesudahPaths ?? <String>[],
        fotoSesudah = fotoSesudah ?? <Uint8List>[],
+       pendukungIds = pendukungIds ?? <String>[],
        riwayat =
            riwayat ??
            [
@@ -113,6 +118,10 @@ class Laporan {
 
   int get jumlahFoto => foto.length + fotoPaths.length;
   int get jumlahFotoSesudah => fotoSesudah.length + fotoSesudahPaths.length;
+  int get jumlahDukungan => pendukungIds.length;
+  int get totalTerdampak => 1 + pendukungIds.length;
+  bool sudahDidukungOleh(String uid) =>
+      pelaporId == uid || pendukungIds.contains(uid);
 
   Map<String, dynamic> toFirestore() => {
     'judul': judul,
@@ -134,6 +143,7 @@ class Laporan {
     'fotoPaths': fotoPaths,
     'fotoSesudahPaths': fotoSesudahPaths,
     'revisi': revisi,
+    'pendukungIds': pendukungIds,
     'riwayat': riwayat
         .map(
           (r) => {
@@ -171,6 +181,7 @@ class Laporan {
         data['fotoSesudahPaths'] as List? ?? [],
       ),
       revisi: data['revisi'] as int? ?? 0,
+      pendukungIds: List<String>.from(data['pendukungIds'] as List? ?? []),
       riwayat: (data['riwayat'] as List).map((item) {
         final r = Map<String, dynamic>.from(item as Map);
         return RiwayatStatus(

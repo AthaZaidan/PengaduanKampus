@@ -165,6 +165,10 @@ void main() {
       await tester.tap(find.text('Gunakan'));
       await tester.pumpAndSettle();
 
+      // Tap tombol Gunakan Aset pada bottom sheet pratinjau aset
+      await tester.tap(find.text('Gunakan Aset'));
+      await tester.pumpAndSettle();
+
       // Pastikan kembali ke halaman utama dan hasilScan terisi dengan benar
       expect(find.text('Buka Scanner'), findsOneWidget);
       expect(hasilScan, isNotNull);

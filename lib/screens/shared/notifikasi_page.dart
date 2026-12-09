@@ -225,7 +225,6 @@ class _NotifikasiPageState extends State<NotifikasiPage> {
           const <QueryDocumentSnapshot<Map<String, dynamic>>>[];
       for (final doc in docs) {
         final data = doc.data();
-        if (data == null) continue;
         if (data['uid'] == user.uid) continue;
         final waktu = data['createdAt'];
         if (waktu is! Timestamp) continue;

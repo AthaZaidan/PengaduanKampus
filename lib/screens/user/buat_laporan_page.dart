@@ -11,10 +11,12 @@ import '../../providers/laporan_provider.dart';
 import '../../services/fitur_laporan_service.dart';
 import '../../services/foto_firestore_service.dart';
 import '../../services/laporan_repository.dart';
+import '../../services/lokasi_service.dart';
 import '../../theme/palet_kampus.dart';
 import '../../widgets/foto_lokal.dart';
 import '../../widgets/foto_viewer.dart';
 import '../../widgets/pilihan_lokasi.dart';
+import '../shared/detail_laporan_page.dart';
 import '../shared/scan_qr_page.dart';
 
 class BuatLaporanPage extends StatefulWidget {
@@ -51,6 +53,9 @@ class _BuatLaporanPageState extends State<BuatLaporanPage>
   PrioritasLaporan _prioritas = PrioritasLaporan.sedang;
   AsetKampus? _asetTerhubung;
   String? _kodeAset;
+  double? _latitude;
+  double? _longitude;
+  bool _mengambilGps = false;
   bool _isLoading = false;
   late String _laporanId = widget.provider.generateId();
 
@@ -92,6 +97,8 @@ class _BuatLaporanPageState extends State<BuatLaporanPage>
         _deskripsiController.text = data['deskripsi'] as String? ?? '';
         _lokasiController.text = data['lokasi'] as String? ?? '';
         _kodeAset = data['kodeAset'] as String?;
+        _latitude = (data['latitude'] as num?)?.toDouble();
+        _longitude = (data['longitude'] as num?)?.toDouble();
         _kategori = KategoriKerusakan.values.byName(data['kategori'] as String);
         _prioritas = PrioritasLaporan.values.byName(
           data['prioritas'] as String,
@@ -129,6 +136,8 @@ class _BuatLaporanPageState extends State<BuatLaporanPage>
       'deskripsi': _deskripsiController.text,
       'lokasi': _lokasiController.text,
       'kodeAset': _kodeAset,
+      'latitude': _latitude,
+      'longitude': _longitude,
       'kategori': _kategori.name,
       'prioritas': _prioritas.name,
       'fotoPaths': List<String>.of(_fotoPaths),
@@ -308,6 +317,44 @@ class _BuatLaporanPageState extends State<BuatLaporanPage>
     );
   }
 
+  Future<void> _ambilGps() async {
+    if (_memuatDraf || _drafGagal || _isLoading || _mengambilGps) return;
+    setState(() => _mengambilGps = true);
+
+    try {
+      final hasil = await LokasiService.ambilKoordinatSaatIni();
+      if (!mounted) return;
+      setState(() {
+        _latitude = hasil.latitude;
+        _longitude = hasil.longitude;
+      });
+      _jadwalkanDraf();
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Koordinat GPS berhasil ditandai: ${hasil.teksKoordinat}',
+          ),
+          backgroundColor: AppColors.forestGreen,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            e is StateError ? e.message : 'Gagal mengambil koordinat GPS.',
+          ),
+          backgroundColor: const Color(0xFFB84A4A),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _mengambilGps = false);
+    }
+  }
+
   Future<void> _buangDraf() async {
     final yakin = await showDialog<bool>(
       context: context,
@@ -345,6 +392,8 @@ class _BuatLaporanPageState extends State<BuatLaporanPage>
         _prioritas = PrioritasLaporan.sedang;
         _asetTerhubung = null;
         _kodeAset = null;
+        _latitude = null;
+        _longitude = null;
         _pesanDraf = 'Draf dihapus. Anda dapat membuat laporan baru.';
       });
     } catch (e) {
@@ -390,6 +439,8 @@ class _BuatLaporanPageState extends State<BuatLaporanPage>
       deskripsi: _deskripsiController.text.trim(),
       lokasi: _lokasiController.text.trim(),
       kodeAset: _kodeAset,
+      latitude: _latitude,
+      longitude: _longitude,
       kategori: _kategori,
       prioritas: _prioritas,
       pelapor: widget.user.nama,
@@ -524,7 +575,44 @@ class _BuatLaporanPageState extends State<BuatLaporanPage>
                     ],
                   ),
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 16),
+
+                ListenableBuilder(
+                  listenable: Listenable.merge([
+                    widget.provider,
+                    _judulController,
+                    _lokasiController,
+                  ]),
+                  builder: (context, _) {
+                    final duplikat = widget.provider.cariPotensiDuplikat(
+                      judul: _judulController.text,
+                      lokasi: _lokasiController.text,
+                      kategori: _kategori,
+                      kodeAset: _kodeAset,
+                    );
+                    if (duplikat.isEmpty) return const SizedBox.shrink();
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 16),
+                      child: _PanelPotensiDuplikat(
+                        duplikat: duplikat,
+                        provider: widget.provider,
+                        user: widget.user,
+                        onDidukung: () {
+                          if (!mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Dukungan dicatat! Anda tidak perlu membuat laporan ganda.',
+                              ),
+                              backgroundColor: AppColors.forestGreen,
+                            ),
+                          );
+                          Navigator.of(context).pop();
+                        },
+                      ),
+                    );
+                  },
+                ),
 
                 // Judul
                 _buildSectionLabel('Judul Laporan *'),
@@ -570,17 +658,42 @@ class _BuatLaporanPageState extends State<BuatLaporanPage>
                   runSpacing: 4,
                   children: [
                     _buildSectionLabel('Lokasi *'),
-                    TextButton.icon(
-                      style: TextButton.styleFrom(
-                        foregroundColor: AppColors.forestGreen,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 4,
+                    Wrap(
+                      spacing: 4,
+                      children: [
+                        TextButton.icon(
+                          style: TextButton.styleFrom(
+                            foregroundColor: AppColors.statusDitugaskan,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 4,
+                            ),
+                          ),
+                          onPressed: _mengambilGps ? null : _ambilGps,
+                          icon: _mengambilGps
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.my_location, size: 16),
+                          label: const Text('Tandai GPS'),
                         ),
-                      ),
-                      onPressed: _scanQrAset,
-                      icon: const Icon(Icons.qr_code_scanner, size: 16),
-                      label: const Text('Scan QR'),
+                        TextButton.icon(
+                          style: TextButton.styleFrom(
+                            foregroundColor: AppColors.forestGreen,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 4,
+                            ),
+                          ),
+                          onPressed: _scanQrAset,
+                          icon: const Icon(Icons.qr_code_scanner, size: 16),
+                          label: const Text('Scan QR'),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -653,6 +766,82 @@ class _BuatLaporanPageState extends State<BuatLaporanPage>
                             setState(() {
                               _kodeAset = null;
                               _asetTerhubung = null;
+                            });
+                            _jadwalkanDraf();
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                if (_latitude != null && _longitude != null) ...[
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.statusDitugaskanBg,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: AppColors.mutedTeal.withValues(alpha: 0.5),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.pin_drop,
+                          size: 22,
+                          color: AppColors.statusDitugaskan,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Koordinat GPS Tersemat',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: AppColors.statusDitugaskan,
+                                ),
+                              ),
+                              Text(
+                                '${_latitude!.toStringAsFixed(6)}, ${_longitude!.toStringAsFixed(6)}',
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Buka di Maps',
+                          icon: const Icon(
+                            Icons.open_in_new,
+                            size: 18,
+                            color: AppColors.statusDitugaskan,
+                          ),
+                          onPressed: () => LokasiService.bukaGoogleMaps(
+                            _latitude!,
+                            _longitude!,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Hapus Titik GPS',
+                          icon: const Icon(
+                            Icons.close,
+                            size: 18,
+                            color: Colors.grey,
+                          ),
+                          onPressed: () {
+                            setState(() {
+                              _latitude = null;
+                              _longitude = null;
                             });
                             _jadwalkanDraf();
                           },
@@ -1029,6 +1218,170 @@ class _PrioritasPicker extends StatelessWidget {
           ),
         );
       }).toList(),
+    );
+  }
+}
+
+class _PanelPotensiDuplikat extends StatelessWidget {
+  final List<Laporan> duplikat;
+  final LaporanProvider provider;
+  final AppUser user;
+  final VoidCallback onDidukung;
+
+  const _PanelPotensiDuplikat({
+    required this.duplikat,
+    required this.provider,
+    required this.user,
+    required this.onDidukung,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.statusMenungguBg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: AppColors.statusMenunggu.withValues(alpha: 0.45),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.warning_amber_rounded,
+                color: AppColors.statusMenunggu,
+                size: 20,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Laporan Serupa Sudah Ada (${duplikat.length})',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13.5,
+                    color: AppColors.deepForest,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Daripada membuat laporan ganda, Anda bisa langsung mendukung laporan di bawah ini.',
+            style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+          ),
+          const SizedBox(height: 10),
+          for (final l in duplikat) ...[
+            Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppColors.borderSubtle),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    l.judul,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13,
+                      color: AppColors.deepForest,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${l.lokasi} • ${l.status.label}',
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (l.pelaporId == user.uid)
+                        const Chip(
+                          label: Text(
+                            'Laporan Anda',
+                            style: TextStyle(fontSize: 11),
+                          ),
+                          visualDensity: VisualDensity.compact,
+                        )
+                      else
+                        FilledButton.icon(
+                          onPressed: provider.menyimpan
+                              ? null
+                              : () async {
+                                  final sudah = l.pendukungIds.contains(
+                                    user.uid,
+                                  );
+                                  final ok = await provider.toggleDukungan(
+                                    l.id,
+                                    uid: user.uid,
+                                  );
+                                  if (ok && !sudah) onDidukung();
+                                },
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppColors.forestGreen,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          icon: Icon(
+                            l.pendukungIds.contains(user.uid)
+                                ? Icons.thumb_up
+                                : Icons.thumb_up_outlined,
+                            size: 14,
+                          ),
+                          label: Text(
+                            l.pendukungIds.contains(user.uid)
+                                ? 'Didukung (${l.jumlahDukungan})'
+                                : 'Saya Mengalami Ini Juga (+1)',
+                            style: const TextStyle(fontSize: 11.5),
+                          ),
+                        ),
+                      OutlinedButton(
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => DetailLaporanPage(
+                              laporan: l,
+                              provider: provider,
+                              user: user,
+                            ),
+                          ),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        child: const Text(
+                          'Lihat',
+                          style: TextStyle(fontSize: 11.5),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

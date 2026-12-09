@@ -14,7 +14,9 @@ class LaporanProvider extends ChangeNotifier {
   );
   final LaporanRepository? _repository;
   final List<Laporan> _laporanList = [];
+  final List<Laporan> _laporanKampus = [];
   StreamSubscription<HasilSinkronisasi>? _subscription;
+  StreamSubscription<List<Laporan>>? _kampusSubscription;
   AppUser? _user;
   int _sesi = 0;
   bool memuat = false;
@@ -37,6 +39,7 @@ class LaporanProvider extends ChangeNotifier {
             _laporanList
               ..clear()
               ..addAll(hasil.laporan);
+            _sinkronkanDukungan();
             dariCache = hasil.dariCache;
             memuat = false;
             galat = null;
@@ -50,6 +53,17 @@ class LaporanProvider extends ChangeNotifier {
             notifyListeners();
           },
         );
+    _kampusSubscription = _repository.pantauKampus().listen(
+      (daftar) {
+        if (sesi != _sesi) return;
+        _laporanKampus
+          ..clear()
+          ..addAll(daftar);
+        _sinkronkanDukungan();
+        notifyListeners();
+      },
+      onError: (_) {},
+    );
   }
 
   void cobaLagi() {
@@ -64,8 +78,11 @@ class LaporanProvider extends ChangeNotifier {
     _sesi++;
     _subscription?.cancel();
     _subscription = null;
+    _kampusSubscription?.cancel();
+    _kampusSubscription = null;
     _user = null;
     _laporanList.clear();
+    _laporanKampus.clear();
     memuat = false;
     menyimpan = false;
     dariCache = false;
@@ -79,11 +96,47 @@ class LaporanProvider extends ChangeNotifier {
   }
 
   List<Laporan> get laporanList => List.unmodifiable(_laporanList);
+
+  List<Laporan> get laporanKampusAktif {
+    final sumber = _repository == null ? _laporanList : _laporanKampus;
+    return List.unmodifiable(sumber.where((l) => l.aktif));
+  }
+
   Laporan? cari(String id) {
     for (final l in _laporanList) {
       if (l.id == id) return l;
     }
     return null;
+  }
+
+  Laporan? cariKampus(String id) {
+    final lokal = cari(id);
+    if (lokal != null) return lokal;
+    for (final l in _laporanKampus) {
+      if (l.id == id) return l;
+    }
+    return null;
+  }
+
+  bool bolehLihat(AppUser user, Laporan l) {
+    if (untuk(user).any((e) => e.id == l.id)) return true;
+    if (!user.peran.isPelapor) return false;
+    return laporanKampusAktif.any((e) => e.id == l.id);
+  }
+
+  void _sinkronkanDukungan() {
+    if (_laporanKampus.isEmpty) return;
+    final peta = <String, List<String>>{
+      for (final k in _laporanKampus) k.id: k.pendukungIds,
+    };
+    for (final l in _laporanList) {
+      final p = peta[l.id];
+      if (p != null) {
+        l.pendukungIds
+          ..clear()
+          ..addAll(p);
+      }
+    }
   }
 
   List<Laporan> untuk(AppUser user) {
@@ -330,6 +383,137 @@ class LaporanProvider extends ChangeNotifier {
       _catat(l, status, oleh: oleh, catatan: catatan);
       return true;
     });
+  }
+
+  Future<bool> toggleDukungan(String id, {required String uid}) async {
+    final target = cariKampus(id);
+    if (target == null || !target.aktif || target.pelaporId == uid) {
+      return false;
+    }
+    if (_repository == null) {
+      if (target.pendukungIds.contains(uid)) {
+        target.pendukungIds.remove(uid);
+      } else {
+        target.pendukungIds.add(uid);
+      }
+      notifyListeners();
+      return true;
+    }
+    return _simpan((sesi) async {
+      final terbaru = await _repository.toggleDukungan(id, uid);
+      _cekSesi(sesi);
+      for (final l in _laporanKampus) {
+        if (l.id == id) {
+          l.pendukungIds
+            ..clear()
+            ..addAll(terbaru);
+        }
+      }
+      final lokal = cari(id);
+      if (lokal != null) {
+        lokal.pendukungIds
+          ..clear()
+          ..addAll(terbaru);
+      }
+      notifyListeners();
+      return true;
+    });
+  }
+
+  static final _kataUmum = <String>{
+    'yang',
+    'dan',
+    'atau',
+    'dari',
+    'untuk',
+    'pada',
+    'dengan',
+    'tidak',
+    'bisa',
+    'rusak',
+    'mati',
+    'berfungsi',
+    'gedung',
+    'lantai',
+    'ruang',
+    'ruangan',
+  };
+
+  static Set<String> _tokenKata(String teks) {
+    return RegExp(r'[a-z0-9]+')
+        .allMatches(teks.toLowerCase())
+        .map((m) => m.group(0)!)
+        .where((w) => w.length >= 3 && !_kataUmum.contains(w))
+        .toSet();
+  }
+
+  /// Mencari laporan aktif di kampus yang berpotensi duplikat berdasarkan
+  /// kode aset, lokasi, kategori, atau kemiripan judul.
+  List<Laporan> cariPotensiDuplikat({
+    required String judul,
+    required String lokasi,
+    required KategoriKerusakan kategori,
+    String? kodeAset,
+    String? excludeId,
+  }) {
+    final kodeBersih = kodeAset?.trim().toUpperCase();
+    final lokasiBersih = lokasi.trim().toLowerCase();
+    final judulBersih = judul.trim().toLowerCase();
+    if ((kodeBersih == null || kodeBersih.isEmpty) &&
+        lokasiBersih.length < 3 &&
+        judulBersih.length < 4) {
+      return const [];
+    }
+
+    final tokenLokasi = _tokenKata(lokasiBersih);
+    final tokenJudul = _tokenKata(judulBersih);
+    final skorList = <({Laporan laporan, int skor})>[];
+
+    for (final l in laporanKampusAktif) {
+      if (excludeId != null && l.id == excludeId) continue;
+
+      int skor = 0;
+      final kodeL = l.kodeAset?.trim().toUpperCase();
+      if (kodeBersih != null &&
+          kodeBersih.isNotEmpty &&
+          kodeL != null &&
+          kodeL == kodeBersih) {
+        skor += 100;
+      }
+
+      final lLokasi = l.lokasi.trim().toLowerCase();
+      final lokasiMirip =
+          lokasiBersih.length >= 3 &&
+          (lLokasi.contains(lokasiBersih) ||
+              lokasiBersih.contains(lLokasi) ||
+              tokenLokasi.intersection(_tokenKata(lLokasi)).isNotEmpty);
+
+      if (lokasiMirip && l.kategori == kategori) {
+        skor += 40;
+      }
+
+      final temuJudul = tokenJudul.intersection(_tokenKata(l.judul)).length;
+      if (temuJudul >= 2) {
+        skor += 25 + temuJudul * 5;
+      } else if (temuJudul == 1 && lokasiMirip) {
+        skor += 20;
+      }
+
+      if (skor >= 40) {
+        skorList.add((laporan: l, skor: skor));
+      }
+    }
+
+    skorList.sort((a, b) {
+      final bedaSkor = b.skor.compareTo(a.skor);
+      if (bedaSkor != 0) return bedaSkor;
+      final bedaDukungan =
+          b.laporan.jumlahDukungan.compareTo(a.laporan.jumlahDukungan);
+      if (bedaDukungan != 0) return bedaDukungan;
+      return b.laporan.tanggalLapor.compareTo(a.laporan.tanggalLapor);
+    });
+
+    return skorList.take(3).map((e) => e.laporan).toList();
   }
 
   String generateId() =>

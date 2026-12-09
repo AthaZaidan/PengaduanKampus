@@ -40,6 +40,13 @@ class RepositoryUji implements LaporanRepository {
   }
 
   @override
+  Stream<List<Laporan>> pantauKampus() => const Stream.empty();
+
+  @override
+  Future<List<String>> toggleDukungan(String laporanId, String uid) async =>
+      const [];
+
+  @override
   Future<Laporan> tambah(Laporan l) async {
     jumlahSimpan++;
     if (gagal != null) throw gagal!;

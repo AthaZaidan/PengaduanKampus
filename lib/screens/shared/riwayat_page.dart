@@ -143,6 +143,10 @@ class _RiwayatPageState extends State<RiwayatPage>
                       value: UrutanLaporan.prioritas,
                       child: Text('Prioritas tertinggi'),
                     ),
+                    DropdownMenuItem(
+                      value: UrutanLaporan.dukungan,
+                      child: Text('Terbanyak didukung'),
+                    ),
                   ],
                   onChanged: (v) => ubah(() => urutan = v!),
                 ),

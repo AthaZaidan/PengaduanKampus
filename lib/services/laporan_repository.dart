@@ -18,12 +18,14 @@ class HasilSinkronisasi {
 abstract class LaporanRepository {
   String generateId();
   Stream<HasilSinkronisasi> pantau(AppUser user);
+  Stream<List<Laporan>> pantauKampus();
   Future<Laporan> tambah(Laporan laporan);
   Future<Laporan?> ubah(
     Laporan sebelumnya,
     bool Function(Laporan) perubahan, {
     List<Uint8List> fotoSesudah = const [],
   });
+  Future<List<String>> toggleDukungan(String laporanId, String uid);
 }
 
 /// Transaksi membaca ulang dokumen server dan menolak revisi yang sudah usang.
@@ -33,10 +35,73 @@ class FirebaseLaporanRepository implements LaporanRepository {
   FirebaseFirestore get _db => FirebaseFirestore.instance;
   CollectionReference<Map<String, dynamic>> get _koleksi =>
       _db.collection('laporan');
+  CollectionReference<Map<String, dynamic>> get _koleksiKampus =>
+      _db.collection('laporan_kampus');
   String get _uid => FirebaseAuth.instance.currentUser!.uid;
 
   @override
   String generateId() => _koleksi.doc().id;
+
+  Map<String, dynamic> _ringkasanKampus(Laporan l) => {
+    'judul': l.judul,
+    'deskripsi': l.deskripsi,
+    'lokasi': l.lokasi,
+    'kodeAset': l.kodeAset,
+    'kategori': l.kategori.name,
+    'prioritas': l.prioritas.name,
+    'pelapor': l.pelapor,
+    'pelaporId': l.pelaporId,
+    'tanggalLapor': Timestamp.fromDate(l.tanggalLapor),
+    'status': l.status.name,
+    'pendukungIds': l.pendukungIds,
+    'updatedAt': FieldValue.serverTimestamp(),
+  };
+
+  @override
+  Stream<List<Laporan>> pantauKampus() {
+    return _koleksiKampus
+        .where(
+          'status',
+          whereIn: [
+            StatusLaporan.menunggu.name,
+            StatusLaporan.diverifikasi.name,
+            StatusLaporan.ditugaskan.name,
+            StatusLaporan.diproses.name,
+          ],
+        )
+        .snapshots()
+        .map((snap) {
+          final daftar = snap.docs.map((d) {
+            final data = d.data();
+            return Laporan(
+              id: d.id,
+              judul: data['judul'] as String? ?? '',
+              deskripsi: data['deskripsi'] as String? ?? '',
+              lokasi: data['lokasi'] as String? ?? '',
+              kodeAset: data['kodeAset'] as String?,
+              kategori: KategoriKerusakan.values.byName(
+                data['kategori'] as String? ?? 'lainnya',
+              ),
+              prioritas: PrioritasLaporan.values.byName(
+                data['prioritas'] as String? ?? 'sedang',
+              ),
+              pelapor: data['pelapor'] as String? ?? 'Pengguna',
+              pelaporId: data['pelaporId'] as String?,
+              tanggalLapor:
+                  (data['tanggalLapor'] as Timestamp?)?.toDate() ??
+                  DateTime.now(),
+              status: StatusLaporan.values.byName(
+                data['status'] as String? ?? 'menunggu',
+              ),
+              pendukungIds: List<String>.from(
+                data['pendukungIds'] as List? ?? [],
+              ),
+            );
+          }).toList()
+            ..sort((a, b) => b.tanggalLapor.compareTo(a.tanggalLapor));
+          return daftar;
+        });
+  }
 
   @override
   Stream<HasilSinkronisasi> pantau(AppUser user) {
@@ -128,8 +193,10 @@ class FirebaseLaporanRepository implements LaporanRepository {
             'Laporan ini sudah terkirim. Periksa daftar laporan terlebih dahulu.',
           );
         }
+        final dibuat = Laporan.fromFirestore(laporan.id, data);
         tx.set(ref, data);
-        return Laporan.fromFirestore(laporan.id, data);
+        tx.set(_koleksiKampus.doc(laporan.id), _ringkasanKampus(dibuat));
+        return dibuat;
       });
       if (!hasil.fotoPaths.any(paths.contains)) await _bersihkan(paths);
       return hasil;
@@ -173,6 +240,8 @@ class FirebaseLaporanRepository implements LaporanRepository {
           ..['updatedBy'] = _uid;
         (data['riwayat'] as List).last['olehId'] = _uid;
         tx.update(ref, data);
+        final ringkas = _ringkasanKampus(terkini)..remove('pendukungIds');
+        tx.set(_koleksiKampus.doc(sebelumnya.id), ringkas, SetOptions(merge: true));
         return Laporan.fromFirestore(snap.id, data);
       });
       if (hasil == null) await _bersihkan(paths);
@@ -181,6 +250,34 @@ class FirebaseLaporanRepository implements LaporanRepository {
       if (!_koneksiTerputus(e)) await _bersihkan(paths);
       rethrow;
     }
+  }
+
+  @override
+  Future<List<String>> toggleDukungan(String laporanId, String uid) async {
+    final ref = _koleksiKampus.doc(laporanId);
+    return _db.runTransaction<List<String>>((tx) async {
+      final snap = await tx.get(ref);
+      if (!snap.exists) {
+        throw StateError('Laporan tidak ditemukan atau sudah tidak aktif.');
+      }
+      final data = snap.data()!;
+      final status = data['status'] as String? ?? 'menunggu';
+      if (status == StatusLaporan.selesai.name ||
+          status == StatusLaporan.ditolak.name) {
+        throw StateError('Laporan sudah selesai atau ditolak.');
+      }
+      if (data['pelaporId'] == uid) {
+        throw StateError('Anda adalah pembuat laporan ini.');
+      }
+      final terkini = List<String>.from(data['pendukungIds'] as List? ?? []);
+      if (terkini.contains(uid)) {
+        terkini.remove(uid);
+      } else {
+        terkini.add(uid);
+      }
+      tx.update(ref, {'pendukungIds': terkini});
+      return terkini;
+    });
   }
 }
 

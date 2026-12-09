@@ -33,7 +33,7 @@ class DetailLaporanPage extends StatefulWidget {
 
 class _DetailLaporanPageState extends State<DetailLaporanPage> {
   Laporan get _laporan =>
-      widget.provider.cari(widget.laporan.id) ?? widget.laporan;
+      widget.provider.cariKampus(widget.laporan.id) ?? widget.laporan;
   bool _menyimpan = false;
 
   Future<bool> _simpan(Future<bool> Function() aksi) async {
@@ -302,6 +302,22 @@ class _DetailLaporanPageState extends State<DetailLaporanPage> {
     if (ok) _snack('Pekerjaan ditandai selesai', StatusLaporan.selesai.color);
   }
 
+  Future<void> _toggleDukungan() async {
+    final sudah = _laporan.pendukungIds.contains(_user.uid);
+    final warna = Theme.of(context).colorScheme.primary;
+    final ok = await _simpan(
+      () => widget.provider.toggleDukungan(_laporan.id, uid: _user.uid),
+    );
+    if (ok) {
+      _snack(
+        sudah
+            ? 'Dukungan dibatalkan.'
+            : 'Terima kasih! Dukungan Anda tercatat untuk menaikkan prioritas.',
+        warna,
+      );
+    }
+  }
+
   /// Tombol aksi yang boleh dipakai pengguna ini pada status saat ini.
   List<Widget> _tombolAksi() {
     final l = _laporan;
@@ -325,6 +341,31 @@ class _DetailLaporanPageState extends State<DetailLaporanPage> {
       );
     }
 
+    if (_user.peran.isPelapor &&
+        _laporan.pelaporId != _user.uid &&
+        _laporan.aktif) {
+      final sudah = _laporan.pendukungIds.contains(_user.uid);
+      final warna = Theme.of(context).colorScheme.primary;
+      if (sudah) {
+        hasil.add(
+          garis(
+            'Sudah Didukung (${l.jumlahDukungan})',
+            Icons.thumb_up,
+            warna,
+            _toggleDukungan,
+          ),
+        );
+      } else {
+        hasil.add(
+          isi(
+            'Saya Mengalami Hal yang Sama (${l.jumlahDukungan})',
+            Icons.thumb_up_outlined,
+            warna,
+            _toggleDukungan,
+          ),
+        );
+      }
+    }
     if (_user.uid == l.pelaporId &&
         l.status == StatusLaporan.selesai &&
         !l.dikonfirmasi) {
@@ -465,9 +506,8 @@ class _DetailLaporanPageState extends State<DetailLaporanPage> {
     return ListenableBuilder(
       listenable: widget.provider,
       builder: (context, _) {
-        final terkini = widget.provider.cari(widget.laporan.id);
-        if (terkini == null ||
-            !widget.provider.untuk(_user).any((l) => l.id == terkini.id)) {
+        final terkini = widget.provider.cariKampus(widget.laporan.id);
+        if (terkini == null || !widget.provider.bolehLihat(_user, terkini)) {
           return Scaffold(
             appBar: AppBar(title: const Text('Detail Laporan')),
             body: const Center(
@@ -658,6 +698,13 @@ class _DetailLaporanPageState extends State<DetailLaporanPage> {
                   label: 'Pelapor',
                   value: _laporan.pelapor,
                 ),
+                if (_laporan.jumlahDukungan > 0)
+                  _InfoRow(
+                    icon: Icons.people_outline,
+                    label: 'Terdampak',
+                    value:
+                        '${_laporan.totalTerdampak} orang (${_laporan.jumlahDukungan} dukungan)',
+                  ),
                 _InfoRow(
                   icon: Icons.calendar_today_outlined,
                   label: 'Tanggal Lapor',
@@ -814,7 +861,10 @@ class _DetailLaporanPageState extends State<DetailLaporanPage> {
                 padding: EdgeInsets.all(12),
                 child: Text('Hasil perbaikan telah dikonfirmasi pelapor.'),
               ),
-            if (widget.provider.menggunakanFirebase) ...[
+            if (widget.provider.menggunakanFirebase &&
+                (_user.peran.isAdmin ||
+                    _user.uid == _laporan.pelaporId ||
+                    _user.uid == _laporan.teknisiId)) ...[
               const SizedBox(height: 12),
               KomentarLaporan(laporanId: _laporan.id, user: _user),
             ],
