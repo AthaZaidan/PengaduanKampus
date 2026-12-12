@@ -1,9 +1,8 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../../models/app_user.dart';
-
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 
 class RegisterPage extends StatefulWidget {
   const RegisterPage({super.key});
@@ -42,77 +41,97 @@ class _RegisterPageState extends State<RegisterPage> {
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => _isLoading = true);
+    User? createdUser;
 
     try {
-      final email = _emailController.text.trim();
-      final password = _passwordController.text.trim();
-      final nim = _nimController.text.trim();
       final nama = _namaController.text.trim();
+      final nim = _nimController.text.trim();
+      final email = _emailController.text.trim();
       final phone = _phoneController.text.trim();
+      final password = _passwordController.text;
 
-      // 1. Buat Akun di Firebase Auth menggunakan Email & Password
-      UserCredential userCredential = await FirebaseAuth.instance
-          .createUserWithEmailAndPassword(email: email, password: password);
+      final credential = await FirebaseAuth.instance
+          .createUserWithEmailAndPassword(
+            email: email,
+            password: password,
+          );
 
-      final uid = userCredential.user?.uid;
-
-      // Update Display Name di profil Firebase Auth
-      await userCredential.user?.updateDisplayName(nama);
-
-      // 2. Simpan Data Lengkap ke Cloud Firestore (Collection: users)
-      if (uid != null) {
-        await FirebaseFirestore.instance.collection('users').doc(uid).set({
-          'uid': uid,
-          'name': nama,
-          'nim': nim,
-          'email': email,
-          'phone': phone,
-          'role': _peran.kode,
-          'createdAt': FieldValue.serverTimestamp(),
-        });
+      createdUser = credential.user;
+      if (createdUser == null) {
+        throw Exception('Data pengguna tidak ditemukan setelah registrasi.');
       }
 
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Registrasi berhasil! Silakan masuk dengan akun Anda.'),
-          backgroundColor: Colors.green,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(createdUser.uid)
+          .set({
+        'uid': createdUser.uid,
+        'name': nama,
+        'nim': nim,
+        'email': email,
+        'phone': phone,
+        'role': _peran.kode,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
 
-      // Kembali ke Halaman Login
+      if (_peran == PeranPengguna.mahasiswa) {
+        await FirebaseFirestore.instance
+            .collection('nim_index')
+            .doc(nim)
+            .set({'email': email});
+      }
+
+      await createdUser.sendEmailVerification();
+      await FirebaseAuth.instance.signOut();
+
+      if (!mounted) return;
+      _snack(
+        'Akun berhasil dibuat. Link verifikasi telah dikirim ke email Anda, cek kotak masuk atau folder spam lalu verifikasi sebelum login.',
+        error: false,
+      );
       Navigator.pop(context);
     } on FirebaseAuthException catch (e) {
-      if (!mounted) return;
-      String message = 'Registrasi gagal.';
-      if (e.code == 'email-already-in-use') {
-        message = 'Email ini sudah terdaftar. Silakan gunakan email lain.';
-      } else if (e.code == 'weak-password') {
-        message = 'Password terlalu lemah (minimal 6 karakter).';
-      } else if (e.code == 'invalid-email') {
-        message = 'Format email tidak valid.';
+      if (createdUser != null) {
+        try {
+          await createdUser.delete();
+        } catch (_) {}
       }
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(message),
-          backgroundColor: const Color(0xFFB84A4A),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Error: ${e.toString()}'),
-          backgroundColor: const Color(0xFFB84A4A),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      _snack(_pesanKesalahanAuth(e), error: true);
+    } catch (e) {
+      if (createdUser != null) {
+        try {
+          await createdUser.delete();
+        } catch (_) {}
+      }
+      if (!mounted) return;
+      _snack('Pendaftaran gagal: $e', error: true);
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
+  }
+
+  String _pesanKesalahanAuth(FirebaseAuthException error) {
+    return switch (error.code) {
+      'email-already-in-use' => 'Email ini sudah terdaftar. Silakan masuk.',
+      'invalid-email' => 'Format email tidak valid.',
+      'weak-password' => 'Password terlalu lemah (minimal 6 karakter).',
+      'network-request-failed' => 'Koneksi internet bermasalah. Coba lagi.',
+      'too-many-requests' => 'Terlalu banyak percobaan. Coba lagi nanti.',
+      _ => error.message ?? 'Pendaftaran gagal. Coba lagi nanti.',
+    };
+  }
+
+  void _snack(String pesan, {required bool error}) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(pesan),
+        backgroundColor: error
+            ? const Color(0xFFB84A4A)
+            : const Color(0xFF406E49),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   @override
@@ -135,7 +154,7 @@ class _RegisterPageState extends State<RegisterPage> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Lengkapi identitas Anda untuk menggunakan layanan pengaduan kampus.',
+                  'Setelah mendaftar, buka email Anda dan klik link verifikasi sebelum masuk ke aplikasi.',
                   style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
                 ),
                 const SizedBox(height: 24),
@@ -201,7 +220,7 @@ class _RegisterPageState extends State<RegisterPage> {
                         ? 'Contoh: 241402101'
                         : 'Contoh: 198501012010011001',
                     prefixIcon: const Icon(Icons.badge_outlined),
-                    counterText: "", // Menyembunyikan text counter default
+                    counterText: '',
                   ),
                   validator: (v) {
                     final nilai = v?.trim() ?? '';
@@ -233,14 +252,16 @@ class _RegisterPageState extends State<RegisterPage> {
                   keyboardType: TextInputType.emailAddress,
                   decoration: const InputDecoration(
                     labelText: 'Email',
-                    hintText: 'Contoh: mahasiswasuper@gmail.com / @students.usu.ac.id',
+                    hintText: 'Masukkan email aktif yang dapat Anda buka',
                     prefixIcon: Icon(Icons.email_outlined),
                   ),
                   validator: (v) {
-                    if (v == null || v.trim().isEmpty) {
+                    final email = v?.trim() ?? '';
+                    if (email.isEmpty) {
                       return 'Email wajib diisi';
                     }
-                    if (!v.contains('@') || !v.contains('.')) {
+                    if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$')
+                        .hasMatch(email)) {
                       return 'Format email tidak valid';
                     }
                     return null;
@@ -301,7 +322,7 @@ class _RegisterPageState extends State<RegisterPage> {
 
                 // Tombol Register
                 ElevatedButton(
-                  onPressed: _isLoading ? null : () => _register(),
+                  onPressed: _isLoading ? null : _register,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: scheme.primary,
                     foregroundColor: Colors.white,
@@ -320,7 +341,7 @@ class _RegisterPageState extends State<RegisterPage> {
                           ),
                         )
                       : const Text(
-                          'Daftar Sekarang',
+                          'Daftar & Kirim Link Verifikasi',
                           style: TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.bold,

@@ -55,13 +55,20 @@ class _SplashScreenState extends State<SplashScreen> {
     if (Firebase.apps.isNotEmpty) {
       try {
         // Pada web, sesi tersimpan baru tersedia setelah event autentikasi pertama.
-        user = await FirebaseAuth.instance
-            .authStateChanges()
-            .first
-            .timeout(const Duration(seconds: 5));
+        user = await FirebaseAuth.instance.authStateChanges().first.timeout(
+          const Duration(seconds: 5),
+        );
+        if (user != null && !user.emailVerified) {
+          await FirebaseAuth.instance.signOut();
+          user = null;
+        }
       } catch (_) {
         try {
           user = FirebaseAuth.instance.currentUser;
+          if (user != null && !user.emailVerified) {
+            await FirebaseAuth.instance.signOut();
+            user = null;
+          }
         } catch (_) {
           user = null;
         }

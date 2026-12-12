@@ -1,13 +1,11 @@
-import 'package:flutter/material.dart';
-
-import '../../widgets/identitas_kampus.dart';
-
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
-import '../main_shell.dart';
 import '../../providers/laporan_provider.dart';
+import '../../widgets/identitas_kampus.dart';
+import '../main_shell.dart';
 import 'register_page.dart';
 
 class LoginPage extends StatefulWidget {
@@ -38,15 +36,14 @@ class _LoginPageState extends State<LoginPage> {
     final bersih = input.trim();
     if (!_polaNim.hasMatch(bersih)) return bersih;
     try {
-      final snap = await FirebaseFirestore.instance
-          .collection('users')
-          .where('nim', isEqualTo: bersih)
-          .limit(1)
+      final doc = await FirebaseFirestore.instance
+          .collection('nim_index')
+          .doc(bersih)
           .get();
-      final email = snap.docs.firstOrNull?.data()['email']?.toString().trim();
+      final email = doc.data()?['email']?.toString().trim();
       if (email != null && email.isNotEmpty) return email;
     } catch (_) {
-      // Aturan Firestore membatasi baca profil sebelum masuk; gunakan domain kampus.
+      // Fallback ke domain kampus jika pemetaan belum tersedia.
     }
     return '$bersih@students.usu.ac.id';
   }
@@ -64,7 +61,7 @@ class _LoginPageState extends State<LoginPage> {
     );
   }
 
-  // 1. LOGIKALOGIN MANUAL (Bisa NIM 9 Digit ATAU Email)
+  // 1. LOGIKA LOGIN MANUAL (Bisa NIM 9 Digit ATAU Email)
   Future<void> _loginManual() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -74,11 +71,29 @@ class _LoginPageState extends State<LoginPage> {
       final password = _passwordController.text.trim();
       final emailToAuth = await _selesaikanEmail(_identifierController.text);
 
-      // Autentikasi ke Firebase Auth
-      await FirebaseAuth.instance.signInWithEmailAndPassword(
+      final credential = await FirebaseAuth.instance.signInWithEmailAndPassword(
         email: emailToAuth,
         password: password,
       );
+
+      await credential.user?.reload();
+      final currentUser = FirebaseAuth.instance.currentUser;
+
+      if (currentUser?.emailVerified != true) {
+        var pesan = 'Email belum diverifikasi.';
+        try {
+          await currentUser?.sendEmailVerification();
+          pesan = 'Tautan verifikasi dikirim ulang. Periksa email Anda.';
+        } on FirebaseAuthException catch (e) {
+          pesan = e.code == 'too-many-requests'
+              ? 'Terlalu banyak permintaan. Coba kirim ulang tautan beberapa saat lagi.'
+              : 'Email belum diverifikasi. Silakan coba kirim ulang tautan nanti.';
+        } finally {
+          await FirebaseAuth.instance.signOut();
+        }
+        _snack(pesan);
+        return;
+      }
 
       if (!mounted) return;
       _navigateToMainShell();
@@ -102,9 +117,8 @@ class _LoginPageState extends State<LoginPage> {
   Future<void> _lupaPassword() async {
     final input = await showDialog<String>(
       context: context,
-      builder: (_) => _DialogLupaPassword(
-        awal: _identifierController.text.trim(),
-      ),
+      builder: (_) =>
+          _DialogLupaPassword(awal: _identifierController.text.trim()),
     );
     if (input == null || input.isEmpty) return;
 
@@ -135,7 +149,7 @@ class _LoginPageState extends State<LoginPage> {
       final GoogleSignInAccount? googleUser = await GoogleSignIn().signIn();
       if (googleUser == null) {
         setState(() => _isLoading = false);
-        return; // User membatalkan login
+        return;
       }
 
       final GoogleSignInAuthentication googleAuth =
@@ -149,8 +163,13 @@ class _LoginPageState extends State<LoginPage> {
           .signInWithCredential(credential);
       User? user = userCredential.user;
 
+      if (user != null && !user.emailVerified) {
+        await FirebaseAuth.instance.signOut();
+        _snack('Email Google belum terverifikasi. Gunakan email yang valid.');
+        return;
+      }
+
       if (user != null) {
-        // Cek / Simpan data user ke Firestore jika baru pertama kali login
         DocumentSnapshot userDoc = await FirebaseFirestore.instance
             .collection('users')
             .doc(user.uid)
@@ -263,7 +282,8 @@ class _LoginPageState extends State<LoginPage> {
                         decoration: const InputDecoration(
                           labelText: 'NIM atau email',
                           hintText: 'Masukkan NIM atau alamat email',
-                          helperText: 'NIM untuk email students.usu.ac.id. Email lain: gunakan alamat lengkap.',
+                          helperText:
+                              'Bisa menggunakan NIM 9 digit terdaftar atau alamat email lengkap.',
                           helperMaxLines: 2,
                           prefixIcon: Icon(Icons.badge_outlined),
                         ),
@@ -460,10 +480,7 @@ class _DialogLupaPasswordState extends State<_DialogLupaPassword> {
           onPressed: () => Navigator.pop(context),
           child: const Text('Batal'),
         ),
-        FilledButton(
-          onPressed: _kirim,
-          child: const Text('Kirim Tautan'),
-        ),
+        FilledButton(onPressed: _kirim, child: const Text('Kirim Tautan')),
       ],
     );
   }

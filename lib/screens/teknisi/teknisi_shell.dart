@@ -20,7 +20,15 @@ class TeknisiShell extends StatefulWidget {
 
 class _TeknisiShellState extends State<TeknisiShell> {
   int _index = 0;
-  late final List<TabNav> _tabs = _susunTab();
+  late List<TabNav> _tabs = _susunTab();
+
+  @override
+  void didUpdateWidget(covariant TeknisiShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.user != widget.user) {
+      _tabs = _susunTab();
+    }
+  }
 
   List<TabNav> _susunTab() {
     final p = widget.provider;

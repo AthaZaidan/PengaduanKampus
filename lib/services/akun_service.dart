@@ -87,8 +87,13 @@ class AkunService {
           'createdBy': pembuat.uid,
           'createdAt': FieldValue.serverTimestamp(),
         });
+        await baru.sendEmailVerification();
       } catch (_) {
         try {
+          await FirebaseFirestore.instance
+              .collection('users')
+              .doc(baru.uid)
+              .delete();
           await baru.delete();
         } catch (_) {
           // Penghapusan gagal: akun Auth tersisa, bisa dihapus manual di

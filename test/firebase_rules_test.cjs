@@ -5,11 +5,12 @@ const project = 'demo-pengaduan-kampus';
 const host = process.env.FIRESTORE_EMULATOR_HOST;
 const root = `projects/${project}/databases/(default)/documents`;
 const url = `http://${host}/v1/${root}`;
-function token(uid) {
+function token(uid, emailVerified = true, email = `${uid}@example.com`) {
   const encode = x => Buffer.from(JSON.stringify(x)).toString('base64url');
   return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
     sub: uid, user_id: uid, aud: project, iss: `https://securetoken.google.com/${project}`,
     iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 3600,
+    email_verified: emailVerified, email,
     firebase: { sign_in_provider: 'password' },
   })}.`;
 }
@@ -23,14 +24,26 @@ function value(v) {
   return { mapValue: { fields: fields(v) } };
 }
 function fields(obj) { return Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, value(v)])); }
-function headers(uid) {
-  return { 'Content-Type': 'application/json', ...(uid ? { Authorization: `Bearer ${uid === 'owner' ? 'owner' : token(uid)}` } : {}) };
+function headers(uid, emailVerified = true, email) {
+  return { 'Content-Type': 'application/json', ...(uid ? { Authorization: `Bearer ${uid === 'owner' ? 'owner' : token(uid, emailVerified, email)}` } : {}) };
 }
-async function write(path, obj, uid, transforms = []) {
-  return fetch(`${url}:commit`, { method: 'POST', headers: headers(uid),
+async function write(path, obj, uid, transforms = [], emailVerified = true, email) {
+  return fetch(`${url}:commit`, { method: 'POST', headers: headers(uid, emailVerified, email),
     body: JSON.stringify({ writes: [{ update: { name: `${root}/${path}`, fields: fields(obj) },
       ...(transforms.length ? { updateTransforms: transforms.map(fieldPath => ({ fieldPath, setToServerValue: 'REQUEST_TIME' })) } : {}),
     }] }),
+  });
+}
+async function writeBatch(writes, uid) {
+  return fetch(`${url}:commit`, { method: 'POST', headers: headers(uid),
+    body: JSON.stringify({ writes: writes.map(({ path, data, transforms = [] }) => ({
+      update: { name: `${root}/${path}`, fields: fields(data) },
+      ...(transforms.length ? {
+        updateTransforms: transforms.map(fieldPath => ({
+          fieldPath, setToServerValue: 'REQUEST_TIME',
+        })),
+      } : {}),
+    })) }),
   });
 }
 async function status(response, expected) {
@@ -56,9 +69,26 @@ test('aturan akses dan alur laporan di emulator', { skip: !host }, async t => {
   for (const [uid, role] of [['admin', 'admin'], ['teknisi', 'teknisi'], ['lain', 'mahasiswa'], ['pelapor', 'mahasiswa']]) {
     await status(await write(`users/${uid}`, { uid, role, name: uid }, 'owner'), 200);
   }
+  await status(await write('users/belum-terverifikasi', {
+    uid: 'belum-terverifikasi', role: 'mahasiswa', name: 'Belum terverifikasi',
+  }, 'owner'), 200);
   await t.test('profil privat dan peningkatan peran ditolak', async () => {
     await status(await fetch(`${url}/users/pelapor`), 403);
     await status(await fetch(`${url}/users/pelapor`, { headers: headers('lain') }), 403);
+    await status(await fetch(`${url}/users/belum-terverifikasi`, {
+      headers: headers('belum-terverifikasi', false),
+    }), 403);
+    await status(await write('users/baru-belum-terverifikasi', {
+      uid: 'baru-belum-terverifikasi',
+      name: 'Baru',
+      nim: '241402101',
+      email: 'baru@example.com',
+      phone: '081234567890',
+      role: 'mahasiswa',
+    }, 'baru-belum-terverifikasi', ['createdAt'], false), 200);
+    await status(await fetch(`${url}/users/baru-belum-terverifikasi`, {
+      headers: headers('baru-belum-terverifikasi', false),
+    }), 403);
     await status(await write('users/pelapor', { uid: 'pelapor', role: 'admin', name: 'pelapor' }, 'pelapor'), 403);
   });
   const d = laporan('utama');
@@ -69,8 +99,33 @@ test('aturan akses dan alur laporan di emulator', { skip: !host }, async t => {
     await status(await write('laporan/foto-palsu', palsu, 'pelapor', ['createdAt', 'updatedAt']), 403);
     d.fotoPaths.push(path);
   });
+  await t.test('pelapor boleh menyimpan foto sebelum laporan dibuat', async () => {
+    await status(await write('laporan/utama/foto/foto', {
+      data: 'YWJj',
+      mime: 'image/jpeg',
+      jenis: 'sebelum',
+      pemilikId: 'pelapor',
+      uploaderId: 'pelapor',
+      ukuran: 3,
+    }, 'pelapor', ['createdAt']), 200);
+  });
   await t.test('pelapor membuat laporan, pengguna lain tidak dapat membaca', async () => {
-    await status(await write('laporan/utama', d, 'pelapor', ['createdAt', 'updatedAt']), 200);
+    const ringkasan = {
+      judul: d.judul,
+      deskripsi: d.deskripsi,
+      lokasi: d.lokasi,
+      kategori: d.kategori,
+      prioritas: d.prioritas,
+      pelapor: d.pelapor,
+      pelaporId: d.pelaporId,
+      tanggalLapor: d.tanggalLapor,
+      status: d.status,
+      pendukungIds: [],
+    };
+    await status(await writeBatch([
+      { path: 'laporan/utama', data: d, transforms: ['createdAt', 'updatedAt'] },
+      { path: 'laporan_kampus/utama', data: ringkasan, transforms: ['updatedAt'] },
+    ], 'pelapor'), 200);
     await status(await fetch(`${url}/laporan/utama`, { headers: headers('lain') }), 403);
     await status(await fetch(`${url}/laporan/utama`, { headers: headers('pelapor') }), 200);
     const snap = await (await fetch(`${url}/laporan/utama`, { headers: headers('owner') })).json();

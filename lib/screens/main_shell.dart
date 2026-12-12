@@ -24,31 +24,13 @@ class MainShell extends StatefulWidget {
 }
 
 class _MainShellState extends State<MainShell> {
-  late Future<AppUser?> _muatUser = _ambilUser();
+  String? _streamUid;
+  Stream<DocumentSnapshot<Map<String, dynamic>>>? _profilStream;
+  String? _uidTerhubung;
+  PeranPengguna? _peranTerhubung;
 
-  Future<AppUser?> _ambilUser() async {
-    final auth = FirebaseAuth.instance.currentUser;
-    if (auth == null) return null;
-
-    final doc = await FirebaseFirestore.instance
-        .collection('users')
-        .doc(auth.uid)
-        .get();
-    if (!doc.exists) {
-      throw StateError('Profil belum tersedia. Hubungi admin kampus.');
-    }
-    final data = doc.data()!;
-    final user = AppUser.dariData(
-      uid: auth.uid,
-      data: data,
-      namaAuth: auth.displayName,
-      emailAuth: auth.email,
-    );
-    if (mounted) {
-      widget.provider.hubungkan(user);
-    }
-    return user;
-  }
+  Stream<DocumentSnapshot<Map<String, dynamic>>> _buatStream(String uid) =>
+      FirebaseFirestore.instance.collection('users').doc(uid).snapshots();
 
   @override
   void dispose() {
@@ -58,16 +40,49 @@ class _MainShellState extends State<MainShell> {
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<AppUser?>(
-      future: _muatUser,
+    final auth = FirebaseAuth.instance.currentUser;
+    if (auth == null) {
+      return const Scaffold(
+        body: Center(child: Text('Sesi berakhir. Silakan masuk lagi.')),
+      );
+    }
+    if (_streamUid != auth.uid) {
+      _streamUid = auth.uid;
+      _profilStream = _buatStream(auth.uid);
+      _uidTerhubung = null;
+      _peranTerhubung = null;
+    }
+
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: _profilStream,
       builder: (context, snap) {
         if (snap.hasError) {
           return Scaffold(
             appBar: AppBar(title: const Text('Profil belum termuat')),
             body: Center(
-              child: FilledButton(
-                onPressed: () => setState(() => _muatUser = _ambilUser()),
-                child: const Text('Coba lagi'),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Text(
+                      'Profil gagal dimuat. Periksa koneksi internet Anda.',
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                  FilledButton(
+                    onPressed: () => setState(() {
+                      _profilStream = _buatStream(auth.uid);
+                    }),
+                    child: const Text('Coba lagi'),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    snap.error.toString(),
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
               ),
             ),
           );
@@ -77,14 +92,26 @@ class _MainShellState extends State<MainShell> {
             body: Center(child: CircularProgressIndicator()),
           );
         }
-        final asli = snap.data;
-        if (asli == null) {
+        final dokumen = snap.data;
+        if (dokumen == null || !dokumen.exists) {
           return const Scaffold(
-            body: Center(child: Text('Sesi berakhir. Silakan masuk lagi.')),
+            body: Center(
+              child: Text('Profil belum tersedia. Hubungi admin kampus.'),
+            ),
           );
         }
 
-        final aktif = asli;
+        final aktif = AppUser.dariData(
+          uid: auth.uid,
+          data: dokumen.data()!,
+          namaAuth: auth.displayName,
+          emailAuth: auth.email,
+        );
+        if (_uidTerhubung != aktif.uid || _peranTerhubung != aktif.peran) {
+          widget.provider.hubungkan(aktif);
+          _uidTerhubung = aktif.uid;
+          _peranTerhubung = aktif.peran;
+        }
 
         if (aktif.peran.isAdmin) {
           return _denganStatus(

@@ -23,7 +23,15 @@ class AdminShell extends StatefulWidget {
 
 class _AdminShellState extends State<AdminShell> {
   int _index = 0;
-  late final List<TabNav> _tabs = _susunTab();
+  late List<TabNav> _tabs = _susunTab();
+
+  @override
+  void didUpdateWidget(covariant AdminShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.user != widget.user) {
+      _tabs = _susunTab();
+    }
+  }
 
   List<TabNav> _susunTab() {
     final p = widget.provider;

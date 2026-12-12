@@ -54,7 +54,9 @@ class _TambahTeknisiPageState extends State<TambahTeknisiPage> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(pesan),
-        backgroundColor: error ? const Color(0xFFB84A4A) : const Color(0xFF406E49),
+        backgroundColor: error
+            ? const Color(0xFFB84A4A)
+            : const Color(0xFF406E49),
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -148,8 +150,9 @@ class _TambahTeknisiPageState extends State<TambahTeknisiPage> {
             ),
             const SizedBox(height: 10),
             Text(
-              'Password hanya ditampilkan sekarang. Teknisi dapat '
-              'menggantinya lewat Profil \u2192 Ubah Password.',
+              'Tautan verifikasi telah dikirim ke email teknisi. Verifikasi '
+              'email sebelum masuk; password hanya ditampilkan sekarang dan '
+              'dapat diganti lewat Profil \u2192 Ubah Password.',
               style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
             ),
           ],

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -433,6 +434,30 @@ class _BuatLaporanPageState extends State<BuatLaporanPage>
     _timerDraf?.cancel();
     setState(() => _isLoading = true);
 
+    try {
+      final auth = FirebaseAuth.instance.currentUser;
+      if (auth == null) {
+        throw StateError('Sesi berakhir. Silakan masuk kembali.');
+      }
+      await auth.reload();
+      final userTerbaru = FirebaseAuth.instance.currentUser;
+      if (userTerbaru == null) {
+        throw StateError('Sesi berakhir. Silakan masuk kembali.');
+      }
+      if (!userTerbaru.emailVerified) {
+        throw StateError(
+          'Email belum diverifikasi. Buka tautan verifikasi di email Anda, lalu masuk kembali.',
+        );
+      }
+      await userTerbaru.getIdToken(true);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(pesanGalatFirebase(error))));
+      return;
+    }
+
     final laporan = Laporan(
       id: _laporanId,
       judul: _judulController.text.trim(),
@@ -461,8 +486,12 @@ class _BuatLaporanPageState extends State<BuatLaporanPage>
     } catch (error) {
       if (!mounted) return;
       setState(() => _isLoading = false);
+      final pesan =
+          error is FirebaseException && error.code == 'permission-denied'
+          ? 'Akses Firebase ditolak. Pastikan email sudah diverifikasi dan Firestore Rules terbaru sudah dipublikasikan.'
+          : pesanGalatFirebase(error);
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(pesanGalatFirebase(error))));
+          .showSnackBar(SnackBar(content: Text(pesan)));
       return;
     }
 

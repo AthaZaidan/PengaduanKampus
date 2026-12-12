@@ -6,7 +6,7 @@ Aplikasi berbasis Flutter untuk sistem pelaporan dan pengaduan kerusakan fasilit
 
 - **Splash Screen & Sesi Otomatis**: Layar pembuka dengan pengecekan status autentikasi Firebase (`SplashScreen`) yang langsung mengarahkan ke beranda sesuai peran atau ke halaman masuk.
 - **Autentikasi Lengkap**:
-  - Registrasi akun pelapor (**Mahasiswa**, **Dosen**, **Staf**) beserta validasi NIM/NIP, email, dan nomor HP.
+  - Registrasi akun pelapor (**Mahasiswa**, **Dosen**, **Staf**) dengan tautan verifikasi email Firebase sebelum dapat masuk, beserta validasi NIM/NIP dan nomor HP.
   - Masuk menggunakan **NIM 9 digit** atau **Email** dan kata sandi, **Masuk dengan Google** (`google_sign_in`), serta fitur **Lupa kata sandi** (kirim tautan reset via email).
 - **Akses Berbasis Peran (`MainShell`)**:
   - **Pelapor (Mahasiswa / Dosen / Staf)**: Beranda ringkasan status, pembuatan laporan dengan form tervalidasi, pemindaian QR Code aset & penandaan koordinat GPS (`ScanQrPage`, `LokasiService`), draf otomatis di Firestore, lampiran foto opsional, daftar & pencarian laporan, statistik pribadi, konfirmasi hasil perbaikan atau permintaan pemeriksaan ulang.
@@ -31,6 +31,10 @@ Aplikasi berbasis Flutter untuk sistem pelaporan dan pengaduan kerusakan fasilit
 - Flutter SDK `^3.47.2` (Dart SDK `^3.13.2`)
 - Android Studio / VS Code dengan ekstensi Flutter & Dart
 - Konfigurasi Firebase (`lib/firebase_options.dart`, `firestore.rules`, `storage.rules`)
+
+### Konfigurasi Verifikasi Email
+
+Aktifkan metode **Email/Password** di Firebase Console pada Authentication. Registrasi mengirim tautan verifikasi langsung melalui Firebase Authentication; tidak memerlukan Cloud Functions atau konfigurasi SMTP. Pastikan domain aplikasi tercantum di daftar **Authorized domains** Firebase, lalu deploy rules dengan `firebase deploy --only firestore:rules,storage`. Akun yang belum diverifikasi tidak dapat masuk atau mengakses data. Jika pengguna mencoba masuk sebelum verifikasi, aplikasi akan mengirim ulang tautannya.
 
 ## Menjalankan Aplikasi
 
