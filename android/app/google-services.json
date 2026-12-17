@@ -50,6 +50,22 @@
       },
       "oauth_client": [
         {
+          "client_id": "883905507540-bn9fbhqhutmr6cbk133fvhn45rpj5uvl.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.laporin.pengaduan_kampus",
+            "certificate_hash": "25272709530c4849e24ef03234624759058f73da"
+          }
+        },
+        {
+          "client_id": "883905507540-usjgn84968k3ejmksinbj5gnorqvnnr1.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.laporin.pengaduan_kampus",
+            "certificate_hash": "38cd6e8daf0fa892a50f7a8b1cac08a5a7e38bd6"
+          }
+        },
+        {
           "client_id": "883905507540-17k9lnskj92ns88sol3aeb2j2jnpa2a8.apps.googleusercontent.com",
           "client_type": 3
         }

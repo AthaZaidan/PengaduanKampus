@@ -87,7 +87,7 @@ class _MainShellState extends State<MainShell> {
             ),
           );
         }
-        if (snap.connectionState != ConnectionState.done) {
+        if (!snap.hasData) {
           return const Scaffold(
             body: Center(child: CircularProgressIndicator()),
           );

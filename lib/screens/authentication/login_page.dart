@@ -176,12 +176,17 @@ class _LoginPageState extends State<LoginPage> {
             .get();
 
         if (!userDoc.exists) {
+          final displayName = (user.displayName ?? '').trim();
+          final emailPrefix = (user.email ?? '').split('@').first.trim();
+          final nama = displayName.isNotEmpty
+              ? displayName
+              : (emailPrefix.isNotEmpty ? emailPrefix : 'Pengguna');
           await FirebaseFirestore.instance
               .collection('users')
               .doc(user.uid)
               .set({
                 'uid': user.uid,
-                'name': user.displayName ?? '',
+                'name': nama,
                 'email': user.email ?? '',
                 'nim': '-',
                 'phone': '-',
