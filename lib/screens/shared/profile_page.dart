@@ -160,6 +160,17 @@ class _ProfilePageState extends State<ProfilePage> {
           'phone': teleponSimpan,
         });
       });
+      if (widget.user.peran == PeranPengguna.mahasiswa &&
+          RegExp(r'^[0-9]{9}$').hasMatch(nimSimpan) &&
+          (user.email ?? '').trim().isNotEmpty) {
+        try {
+          final nimRef = db.collection('nim_index').doc(nimSimpan);
+          final nimDoc = await nimRef.get();
+          if (!nimDoc.exists) {
+            await nimRef.set({'email': user.email!.trim().toLowerCase()});
+          }
+        } catch (_) {}
+      }
       if (hasil.nama != namaSekarang) {
         try {
           await user.updateDisplayName(hasil.nama);

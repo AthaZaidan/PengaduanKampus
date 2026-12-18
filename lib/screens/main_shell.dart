@@ -7,6 +7,7 @@ import '../models/app_user.dart';
 import '../providers/laporan_provider.dart';
 import '../widgets/status_sinkronisasi.dart';
 import 'admin/admin_shell.dart';
+import 'authentication/login_page.dart';
 import 'teknisi/teknisi_shell.dart';
 import 'user/user_shell.dart';
 
@@ -31,6 +32,46 @@ class _MainShellState extends State<MainShell> {
 
   Stream<DocumentSnapshot<Map<String, dynamic>>> _buatStream(String uid) =>
       FirebaseFirestore.instance.collection('users').doc(uid).snapshots();
+
+  Future<void> _cobaLagi(String uid) async {
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      await user?.reload();
+      await FirebaseAuth.instance.currentUser?.getIdToken(true);
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      _profilStream = _buatStream(uid);
+    });
+  }
+
+  Future<void> _keluar() async {
+    await FirebaseAuth.instance.signOut();
+    if (!mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const LoginPage()),
+      (route) => false,
+    );
+  }
+
+  Future<void> _sinkronkanNimIndex(AppUser aktif, User auth) async {
+    final nim = aktif.nim?.trim();
+    final email = (auth.email ?? aktif.email).trim().toLowerCase();
+    if (aktif.peran != PeranPengguna.mahasiswa ||
+        nim == null ||
+        !RegExp(r'^[0-9]{9}$').hasMatch(nim) ||
+        email.isEmpty ||
+        email == '-') {
+      return;
+    }
+    try {
+      final ref = FirebaseFirestore.instance.collection('nim_index').doc(nim);
+      final doc = await ref.get();
+      if (!doc.exists) {
+        await ref.set({'email': email});
+      }
+    } catch (_) {}
+  }
 
   @override
   void dispose() {
@@ -71,10 +112,13 @@ class _MainShellState extends State<MainShell> {
                     ),
                   ),
                   FilledButton(
-                    onPressed: () => setState(() {
-                      _profilStream = _buatStream(auth.uid);
-                    }),
+                    onPressed: () => _cobaLagi(auth.uid),
                     child: const Text('Coba lagi'),
+                  ),
+                  const SizedBox(height: 8),
+                  TextButton(
+                    onPressed: _keluar,
+                    child: const Text('Keluar'),
                   ),
                   const SizedBox(height: 16),
                   Text(
@@ -94,9 +138,25 @@ class _MainShellState extends State<MainShell> {
         }
         final dokumen = snap.data;
         if (dokumen == null || !dokumen.exists) {
-          return const Scaffold(
+          return Scaffold(
             body: Center(
-              child: Text('Profil belum tersedia. Hubungi admin kampus.'),
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text(
+                      'Profil belum tersedia. Hubungi admin kampus.',
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 16),
+                    TextButton(
+                      onPressed: _keluar,
+                      child: const Text('Keluar'),
+                    ),
+                  ],
+                ),
+              ),
             ),
           );
         }
@@ -111,6 +171,7 @@ class _MainShellState extends State<MainShell> {
           widget.provider.hubungkan(aktif);
           _uidTerhubung = aktif.uid;
           _peranTerhubung = aktif.peran;
+          _sinkronkanNimIndex(aktif, auth);
         }
 
         if (aktif.peran.isAdmin) {

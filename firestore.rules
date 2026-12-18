@@ -36,6 +36,19 @@ service cloud.firestore {
       allow delete: if admin() && resource.data.role == 'teknisi' && request.auth.uid != uid;
     }
 
+    match /nim_index/{nim} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if request.auth != null &&
+        nim.matches('^[0-9]{9}$') &&
+        request.resource.data.keys().hasOnly(['email']) &&
+        request.resource.data.email is string &&
+        request.resource.data.email.size() > 0 &&
+        request.resource.data.email.size() <= 320 &&
+        request.resource.data.email.lower() == request.auth.token.email.lower();
+      allow update, delete: if false;
+    }
+
     match /users/{uid}/draf/{id} {
       function pemilik() { return signedIn() && request.auth.uid == uid && id == 'aktif'; }
       allow read, delete: if pemilik();

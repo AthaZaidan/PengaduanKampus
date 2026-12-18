@@ -95,6 +95,8 @@ class _LoginPageState extends State<LoginPage> {
         return;
       }
 
+      await currentUser?.getIdToken(true);
+
       if (!mounted) return;
       _navigateToMainShell();
     } on FirebaseAuthException catch (e) {
@@ -170,6 +172,7 @@ class _LoginPageState extends State<LoginPage> {
       }
 
       if (user != null) {
+        await user.getIdToken(true);
         DocumentSnapshot userDoc = await FirebaseFirestore.instance
             .collection('users')
             .doc(user.uid)

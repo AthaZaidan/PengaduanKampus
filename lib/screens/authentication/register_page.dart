@@ -46,7 +46,7 @@ class _RegisterPageState extends State<RegisterPage> {
     try {
       final nama = _namaController.text.trim();
       final nim = _nimController.text.trim();
-      final email = _emailController.text.trim();
+      final email = _emailController.text.trim().toLowerCase();
       final phone = _phoneController.text.trim();
       final password = _passwordController.text;
 

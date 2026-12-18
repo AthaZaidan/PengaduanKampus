@@ -61,6 +61,10 @@ class _SplashScreenState extends State<SplashScreen> {
         if (user != null && !user.emailVerified) {
           await FirebaseAuth.instance.signOut();
           user = null;
+        } else if (user != null) {
+          try {
+            await user.getIdToken(true);
+          } catch (_) {}
         }
       } catch (_) {
         try {
